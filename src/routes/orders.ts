@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
+import type { Config } from '../config';
 import type { CatalogClient } from '../catalogClient';
 import { orderCancelled, orderCreated, TOPICS, type EventPublisher } from '../events';
 import { forbidden, HttpError, notFound } from '../lib/errors';
@@ -10,9 +11,10 @@ interface Deps {
   orders: OrderRepository;
   catalog: CatalogClient;
   publisher: EventPublisher;
+  config: Pick<Config, 'usersApiUrl' | 'catalogApiUrl' | 'catalogTimeoutMs'>;
 }
 
-export function ordersRouter({ orders, catalog, publisher }: Deps): Router {
+export function ordersRouter({ orders, catalog, publisher, config }: Deps): Router {
   const router = Router();
 
   async function loadOwnOrder(id: string, user: Express.Request['user']): Promise<Order> {
@@ -21,6 +23,51 @@ export function ordersRouter({ orders, catalog, publisher }: Deps): Router {
     if (user!.role !== 'admin' && order.userId !== user!.id) throw forbidden();
     return order;
   }
+
+  // Successful requests have already passed the Orders authentication middleware.
+  // Send the caller's token only to the configured Users and Catalog services.
+  function options(req: Request): RequestInit {
+    const headers: Record<string, string> = { accept: 'application/json' };
+    const authorization = req.header('authorization');
+    const requestId = req.header('x-request-id');
+    if (authorization) headers.authorization = authorization;
+    if (requestId) headers['x-request-id'] = requestId;
+    return { headers, signal: AbortSignal.timeout(config.catalogTimeoutMs), redirect: 'error' };
+  }
+
+  async function read<T>(request: Promise<Response>, service: string): Promise<T> {
+    try {
+      const response = await request;
+      if (!response.ok) throw new Error('Upstream returned an unsuccessful response');
+      return (await response.json()) as T;
+    } catch {
+      throw new HttpError(503, 'DEPENDENCY_UNAVAILABLE', `The ${service} service could not supply checkout data`);
+    }
+  }
+
+  // A read-only preflight. A later order still re-prices items and does not reserve stock here.
+  router.post('/quote', async (req, res) => {
+    const body = createOrderSchema.parse(req.body);
+    const customer = await read<{ name: string }>(fetch(`${config.usersApiUrl}/users/me`, options(req)), 'Users');
+    const products = await fetchProducts(catalog, body.items.map((item) => item.productId), req.header('x-request-id'));
+    const lines = buildOrderLines(body.items, products).map((line) => ({ ...line, lineTotalCents: line.quantity * line.unitPriceCents }));
+    res.json({ customerName: customer.name, items: lines, totalCents: lines.reduce((sum, item) => sum + item.lineTotalCents, 0) });
+  });
+
+  // Order history is authoritative even when the live catalog has changed.
+  // Return current stock only for the selected item to bound downstream calls.
+  router.get('/:id/context', async (req, res) => {
+    const order = await loadOwnOrder(req.params.id, req.user);
+    const productId = typeof req.query.productId === 'string' ? req.query.productId : order.items[0]?.productId;
+    if (!productId || !order.items.some((item) => item.productId === productId)) throw notFound('Item not found in this order');
+    const [customer, stock, activity] = await Promise.all([
+      read<{ name: string }>(fetch(`${config.usersApiUrl}/users/${encodeURIComponent(order.userId)}`, options(req)), 'Users'),
+      read<{ productId: string; stock: number }>(fetch(`${config.catalogApiUrl}/products/${encodeURIComponent(productId)}/stock`, { signal: AbortSignal.timeout(config.catalogTimeoutMs), redirect: 'error' }), 'Catalog'),
+      read<{ items: Array<{ id: string; type: string; message: string; createdAt: string }> }>(
+        fetch(`${config.catalogApiUrl}/activity?orderId=${encodeURIComponent(order.id)}`, options(req)), 'Catalog'),
+    ]);
+    res.json({ order, customerName: customer.name, stock: { productId: stock.productId, stock: stock.stock }, activity: activity.items });
+  });
 
   router.post('/', async (req, res) => {
     const body = createOrderSchema.parse(req.body);

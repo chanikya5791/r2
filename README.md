@@ -73,3 +73,9 @@ npm run test:integration   # real Postgres via Testcontainers, fake catalog and 
 The integration tests check every response against `openapi.yaml`. They cover pricing, all error responses,
 idempotency (including concurrent requests), per-user visibility, cancel rules, concurrent cancels, and Kafka or
 catalog outages.
+
+### Cross-service checkout and order context
+
+- `POST /orders/quote` accepts the same items as order creation. It reads the signed-in customer from Users and prices the items from Catalog. It neither persists an order nor reserves stock.
+- `GET /orders/:id/context` is restricted to the owner or an administrator. It returns the stored order, customer name, current Catalog stock for one item, and order activity. Use `productId` to choose an item that belongs to the order. Stock is live, not the historical reservation.
+- `USERS_API_URL` defaults to `http://localhost:3001`. Set it to the Users service address for container or remote deployments. `CATALOG_API_URL` remains the Catalog service address.

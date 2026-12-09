@@ -28,6 +28,67 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Health' }
+  /orders/quote:
+    post:
+      tags: [orders]
+      summary: Preview current catalog prices for the signed-in customer without placing an order
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateOrder' }
+      responses:
+        '200':
+          description: Valid quote with customer name, priced items and total
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [customerName, items, totalCents]
+                properties:
+                  customerName: { type: string }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/OrderLine' }
+                  totalCents: { type: integer }
+        '400': { description: Invalid items }
+        '401': { description: Missing or invalid sign-in }
+        '409': { description: Insufficient stock }
+        '422': { description: Product not found }
+        '503': { description: Users or Catalog unavailable }
+  /orders/{id}/context:
+    get:
+      tags: [orders]
+      summary: Read an order with current customer, item stock and event activity
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: productId, in: query, schema: { type: string }, description: Defaults to the first item in the order }
+      responses:
+        '200':
+          description: Order and current cross-service context
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [order, customerName, stock, activity]
+                properties:
+                  order: { $ref: '#/components/schemas/Order' }
+                  customerName: { type: string }
+                  stock:
+                    type: object
+                    required: [productId, stock]
+                    properties:
+                      productId: { type: string }
+                      stock: { type: integer }
+                  activity:
+                    type: array
+                    items: { type: object }
+        '401': { description: Missing or invalid sign-in }
+        '403': { description: Not the order owner or an administrator }
+        '404': { description: Order or item not found }
+        '503': { description: An upstream service could not supply context }
   /orders:
     post:
       tags: [orders]

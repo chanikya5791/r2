@@ -4,6 +4,7 @@ export interface Config {
   kafkaBrokers: string[];
   kafkaClientId: string;
   catalogApiUrl: string;
+  usersApiUrl: string;
   catalogTimeoutMs: number;
   jwtSecret: string;
 }
@@ -15,6 +16,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     kafkaBrokers: (env.KAFKA_BROKERS ?? 'localhost:9094').split(',').map((b) => b.trim()).filter(Boolean),
     kafkaClientId: env.KAFKA_CLIENT_ID ?? 'orders-api',
     catalogApiUrl: (env.CATALOG_API_URL ?? 'http://localhost:3003').replace(/\/$/, ''),
+    usersApiUrl: (env.USERS_API_URL ?? "http://localhost:3001").replace(/\/$/, ""),
     catalogTimeoutMs: Number(env.CATALOG_TIMEOUT_MS ?? 3000),
     jwtSecret: env.JWT_SECRET ?? 'dev-secret-change-me',
   };

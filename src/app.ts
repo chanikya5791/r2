@@ -33,7 +33,7 @@ export function createApp({ orders, catalog, publisher, config }: AppDeps) {
     res.status(ok ? 200 : 503).json({ status: ok ? 'ok' : 'error', service: 'orders-api', checks: { postgres, kafka, catalogApi } });
   });
 
-  app.use('/orders', authenticate(config.jwtSecret), ordersRouter({ orders, catalog, publisher }));
+  app.use('/orders', authenticate(config.jwtSecret), ordersRouter({ orders, catalog, publisher, config }));
 
   app.use(notFoundHandler);
   app.use(errorHandler);
