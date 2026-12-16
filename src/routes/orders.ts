@@ -1,4 +1,5 @@
 import { Router, type Request } from 'express';
+import { z } from 'zod';
 import type { Config } from '../config';
 import type { CatalogClient } from '../catalogClient';
 import { orderCancelled, orderCreated, TOPICS, type EventPublisher } from '../events';
@@ -44,6 +45,48 @@ export function ordersRouter({ orders, catalog, publisher, config }: Deps): Rout
       throw new HttpError(503, 'DEPENDENCY_UNAVAILABLE', `The ${service} service could not supply checkout data`);
     }
   }
+
+  router.post('/fulfillment-preview', async (req, res) => {
+    const body = z.object({
+      items: z.array(z.object({
+        productId: z.string().regex(/^[a-f0-9]{24}$/i),
+        quantity: z.number().int().min(1).max(100),
+      }).strict()).min(1).max(20),
+    }).strict().parse(req.body);
+    const channel = z.enum(['web', 'mobile']).parse(req.header('x-shoplite-channel') ?? 'web');
+    const quantities = new Map<string, number>();
+    for (const { productId, quantity } of body.items) {
+      const key = productId.toLowerCase();
+      quantities.set(key, (quantities.get(key) ?? 0) + quantity);
+    }
+    const productIds = [...quantities.keys()];
+    const catalogHeaders = new Headers(options(req).headers);
+    catalogHeaders.delete('authorization');
+    catalogHeaders.set('content-type', 'application/json');
+    catalogHeaders.set('x-shoplite-channel', channel);
+    const [customer, preferences, availability] = await Promise.all([
+      read<{ name: string }>(fetch(`${config.usersApiUrl}/users/me`, options(req)), 'Users'),
+      read<{ channels: ('email' | 'sms')[] }>(
+        fetch(`${config.usersApiUrl}/users/me/delivery-preferences`, options(req)), 'Users'),
+      read<{ items: Array<{ productId: string; name: string | null; stock: number | null; unitPriceCents: number | null }> }>(
+        fetch(`${config.catalogApiUrl}/products/availability`, {
+          ...options(req), method: 'POST', headers: catalogHeaders, body: JSON.stringify({ productIds }),
+        }), 'Catalog'),
+    ]);
+    const items = productIds.map((productId) => {
+      const entry = availability.items.find((item) => item.productId === productId);
+      const requested = quantities.get(productId)!;
+      const available = entry?.stock ?? null;
+      return {
+        productId, requested, available, name: entry?.name ?? null, unitPriceCents: entry?.unitPriceCents ?? null,
+        status: available === null ? 'missing' : available < requested ? 'shortfall' : 'ready',
+      };
+    });
+    res.set('x-shoplite-channel', channel).json({
+      customerName: customer.name, notificationChannels: preferences.channels, items,
+      canFulfill: items.every((item) => item.status === 'ready'),
+    });
+  });
 
   // A read-only preflight. A later order still re-prices items and does not reserve stock here.
   router.post('/quote', async (req, res) => {
