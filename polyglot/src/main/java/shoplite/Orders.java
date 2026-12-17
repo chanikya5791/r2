@@ -27,8 +27,8 @@ public class Orders {
     private final String profiles;
 
     public Orders(JdbcTemplate db, ObjectMapper json,
-                  @Value("${shoplite.catalog:http://127.0.0.1:18103}") String catalog,
-                  @Value("${shoplite.profiles:http://127.0.0.1:18106}") String profiles) {
+                  @Value("${shoplite.catalog}") String catalog,
+                  @Value("${shoplite.profiles}") String profiles) {
         this.db = db;
         this.json = json;
         this.catalog = catalog;
