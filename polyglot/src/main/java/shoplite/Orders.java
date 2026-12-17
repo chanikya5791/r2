@@ -63,9 +63,9 @@ public class Orders {
         checkCustomer(customer);
         validate(cart);
         try {
-            var profile = http.get().uri(URI.create(profiles + "/profiles/" + customer))
+            var profile = http.get().uri(profiles + "/profiles/{customer}", customer)
                     .header("X-Request-Id", requestId).retrieve().body(Profile.class);
-            var available = http.post().uri(URI.create(catalog + "/availability")).contentType(MediaType.APPLICATION_JSON)
+            var available = http.post().uri(catalog + "/availability").contentType(MediaType.APPLICATION_JSON)
                     .header("X-Request-Id", requestId).body(cart).retrieve().body(Availability.class);
             if (profile == null || available == null) throw new RestClientException("Missing response");
             return ResponseEntity.ok().header("X-Request-Id", requestId)
@@ -116,7 +116,7 @@ public class Orders {
         if (!order.status().equals("PENDING")) return order;
         String status = "FULFILLED";
         try {
-            http.put().uri(URI.create(catalog + "/reservations/" + id)).contentType(MediaType.APPLICATION_JSON)
+            http.put().uri(catalog + "/reservations/{orderId}", id).contentType(MediaType.APPLICATION_JSON)
                     .header("X-Request-Id", order.requestId()).body(order.cart()).retrieve().toBodilessEntity();
         } catch (HttpClientErrorException.Conflict e) {
             status = "REJECTED";
