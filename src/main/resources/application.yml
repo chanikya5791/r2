@@ -1,0 +1,6 @@
+shoplite:
+  catalog:
+    base-url: ${CATALOG_API_URL:http://127.0.0.1:3003}
+spring:
+  kafka:
+    bootstrap-servers: ${KAFKA_BROKERS:127.0.0.1:9094}
